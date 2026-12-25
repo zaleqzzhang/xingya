@@ -1,0 +1,115 @@
+{
+  "id": "./",
+  "name": "星芽 · 小芽语音陪伴",
+  "short_name": "星芽",
+  "description": "给小学生的小芽语音陪伴：探索百科、英语口语、作业辅导、快乐聊天，四种模式随时切换。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f3efe6",
+  "theme_color": "#173c33",
+  "categories": ["education", "kids", "utilities"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/desktop-home.png",
+      "sizes": "1440x900",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "星芽探索百科模式：和小芽一起探索宇宙"
+    },
+    {
+      "src": "screenshots/mobile-home.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "星芽手机端：随时随地语音陪聊"
+    },
+    {
+      "src": "screenshots/widget.png",
+      "sizes": "440x760",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "星芽桌面组件版：小窗一键开聊"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "探索百科",
+      "short_name": "探索",
+      "description": "问小芽一个为什么",
+      "url": "./index.html?mode=explore",
+      "icons": [{ "src": "icons/badge-96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "英语口语",
+      "short_name": "英语",
+      "description": "和小芽练习英语口语",
+      "url": "./index.html?mode=english",
+      "icons": [{ "src": "icons/badge-96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "作业辅导",
+      "short_name": "作业",
+      "description": "让小芽老师陪你一步一步解题",
+      "url": "./index.html?mode=homework",
+      "icons": [{ "src": "icons/badge-96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "快乐伙伴",
+      "short_name": "伙伴",
+      "description": "听笑话、猜谜语、聊聊心事",
+      "url": "./index.html?mode=buddy",
+      "icons": [{ "src": "icons/badge-96.png", "sizes": "96x96", "type": "image/png" }]
+    }
+  ],
+  "widgets": [
+    {
+      "name": "星芽 · 今日一问",
+      "description": "在小组件面板查看今日冷知识，一键打开小芽语音陪伴。",
+      "tag": "xingya-daily-widget",
+      "ms_ac_template": "widgets/xingya-widget.json",
+      "data": "widgets/xingya-data.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "screenshots/widget.png",
+          "sizes": "440x760",
+          "type": "image/png",
+          "label": "星芽今日一问"
+        }
+      ],
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}
