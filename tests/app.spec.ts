@@ -381,7 +381,7 @@ test('cloud STT records once, uploads audio and handles a spoken mode switch', a
   let uploadBody = '';
   await page.route('https://voice.example.test/v1/audio/transcriptions', async (route) => {
     uploadHeaders = route.request().headers();
-    uploadBody = route.request().postData() || '';
+    uploadBody = route.request().postDataBuffer()?.toString('latin1') || route.request().postData() || '';
     await new Promise((resolve) => setTimeout(resolve, 120));
     await route.fulfill({
       status: 200,
