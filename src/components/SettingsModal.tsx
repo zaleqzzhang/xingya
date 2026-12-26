@@ -147,6 +147,13 @@ export function SettingsModal({
     }
   }, [tab]);
 
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.settings-panel')?.scrollTo({ top: 0 });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab, unlocked]);
+
   const unlock = () => {
     if (Number(gateAnswer.trim()) === 56) {
       setUnlocked(true);
