@@ -7,6 +7,7 @@ import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { answerCompanion, detectVoiceCommand, getDailyFactIndex } from './lib/engine';
 import { playRewardSound, playSendSound, playSwitchSound } from './lib/sfx';
 import { speakText, stopSpeaking } from './lib/speech';
+import { getSTTPrompt, resolveCloudSTT } from './lib/voice';
 import {
   loadAISettings,
   loadConversations,
@@ -14,6 +15,7 @@ import {
   loadProfile,
   loadSettings,
   loadStats,
+  loadVoiceSettings,
   recordInteraction,
   recordModeVisit,
   saveConversations,
@@ -58,6 +60,7 @@ export function WidgetApp() {
   const profile = useRef(loadProfile()).current;
   const settings = useRef(loadSettings()).current;
   const ai = useRef(loadAISettings()).current;
+  const voiceSettings = useRef(loadVoiceSettings()).current;
   const statsRef = useRef(loadStats());
   const modeRef = useRef(mode);
   const conversationsRef = useRef(conversations);
@@ -75,6 +78,8 @@ export function WidgetApp() {
       setOverlayOpen(false);
       if (message) showToast(message);
     },
+    cloudSTT: resolveCloudSTT(voiceSettings, ai),
+    sttPrompt: getSTTPrompt(mode),
   });
 
   function showToast(message: string) {
@@ -96,7 +101,10 @@ export function WidgetApp() {
     if (nextMode === modeRef.current) {
       if (byVoice) {
         showToast(`现在就是「${MODES[nextMode].name}」模式`);
-        speakText(MODES[nextMode].welcome, nextMode).catch(() => undefined);
+        speakText(MODES[nextMode].welcome, nextMode, {
+          voiceSettings,
+          fallbackAI: ai,
+        }).catch(() => undefined);
       }
       return;
     }
@@ -110,7 +118,11 @@ export function WidgetApp() {
     if (settings.soundEffects) playSwitchSound();
     showToast(`已切换到「${MODES[nextMode].name}」`);
     if (byVoice && settings.autoSpeak) {
-      void speakText(MODES[nextMode].welcome, nextMode, { onError: () => undefined });
+      void speakText(MODES[nextMode].welcome, nextMode, {
+        voiceSettings,
+        fallbackAI: ai,
+        onError: () => undefined,
+      });
     }
   }
 
@@ -131,7 +143,13 @@ export function WidgetApp() {
     if (command?.type === 'repeat') {
       const messages = conversationsRef.current[modeRef.current] || [];
       const last = [...messages].reverse().find((message) => message.role === 'assistant');
-      if (last) void speakText(last.text, last.mode, { onError: () => showToast('朗读失败，请再试一次') });
+      if (last) {
+        void speakText(last.text, last.mode, {
+          voiceSettings,
+          fallbackAI: ai,
+          onError: () => showToast('朗读失败，请再试一次'),
+        });
+      }
       return;
     }
     void send(text, true);
@@ -144,11 +162,18 @@ export function WidgetApp() {
     }
     stopSpeaking();
     setOverlayOpen(true);
-    const started = speech.start(MODES[modeRef.current].speechLang);
+    const started = speech.start(MODES[modeRef.current].speechLang, {
+      prompt: getSTTPrompt(modeRef.current),
+    });
     if (!started) setOverlayOpen(false);
   }
 
   function finishVoice() {
+    if (speech.transcribing) return;
+    if (speech.engine === 'cloud') {
+      if (speech.listening) speech.stop();
+      return;
+    }
     const pending = speech.interim.trim();
     speech.abort();
     if (pending) handleVoiceFinal(pending);
@@ -198,7 +223,11 @@ export function WidgetApp() {
       saveStats(statsRef.current);
       if (settings.soundEffects) playRewardSound();
       if (settings.autoSpeak) {
-        void speakText(assistantMessage.text, targetMode, { onError: () => showToast('朗读失败，可点击消息重听') }).catch(() => undefined);
+        void speakText(assistantMessage.text, targetMode, {
+          voiceSettings,
+          fallbackAI: ai,
+          onError: () => showToast('朗读失败，可点击消息重听'),
+        }).catch(() => undefined);
       }
     } catch {
       const fallback: Message = {
@@ -386,6 +415,8 @@ export function WidgetApp() {
         open={overlayOpen}
         mode={mode}
         listening={speech.listening}
+        transcribing={speech.transcribing}
+        engine={speech.engine}
         interim={speech.interim}
         onFinish={finishVoice}
         onCancel={() => {

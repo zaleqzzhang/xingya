@@ -1,4 +1,5 @@
 import { createWelcomeMessage, MODE_ORDER, MODES } from '../data/modes';
+import { normalizeVoiceSettings } from './voice';
 import type {
   AISettings,
   CompanionSettings,
@@ -7,6 +8,7 @@ import type {
   Message,
   ModeId,
   Profile,
+  VoiceSettings,
 } from '../types';
 
 const PREFIX = 'xingya.v1.';
@@ -14,6 +16,7 @@ const KEYS = {
   profile: `${PREFIX}profile`,
   settings: `${PREFIX}settings`,
   ai: `${PREFIX}ai`,
+  voice: `${PREFIX}voice`,
   stats: `${PREFIX}stats`,
   conversations: `${PREFIX}conversations`,
   mode: `${PREFIX}mode`,
@@ -118,6 +121,14 @@ export function loadAISettings(): AISettings {
 
 export function saveAISettings(settings: AISettings) {
   writeJson(KEYS.ai, settings);
+}
+
+export function loadVoiceSettings(): VoiceSettings {
+  return normalizeVoiceSettings(readJson<Partial<VoiceSettings> | null>(KEYS.voice, null));
+}
+
+export function saveVoiceSettings(settings: VoiceSettings) {
+  writeJson(KEYS.voice, normalizeVoiceSettings(settings));
 }
 
 export function normalizeStats(stored: Partial<CompanionStats> | null): CompanionStats {

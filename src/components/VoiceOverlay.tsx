@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
 import { MODES } from '../data/modes';
-import type { ModeId } from '../types';
+import type { ModeId, VoiceEngine } from '../types';
 import { Icon } from './Icon';
 
 interface VoiceOverlayProps {
   open: boolean;
   mode: ModeId;
   listening: boolean;
+  transcribing?: boolean;
+  engine?: VoiceEngine | null;
   interim: string;
   onFinish: () => void;
   onCancel: () => void;
@@ -19,8 +21,27 @@ const switchHints: Record<ModeId, string> = {
   buddy: '试试说：“我想练英语”',
 };
 
-export function VoiceOverlay({ open, mode, listening, interim, onFinish, onCancel }: VoiceOverlayProps) {
+export function VoiceOverlay({
+  open,
+  mode,
+  listening,
+  transcribing = false,
+  engine,
+  interim,
+  onFinish,
+  onCancel,
+}: VoiceOverlayProps) {
   const config = MODES[mode];
+  const statusLabel = transcribing
+    ? '小芽正在识别语音'
+    : listening
+      ? '小芽正在认真听'
+      : '正在打开小话筒…';
+  const placeholder = transcribing
+    ? '正在把声音变成文字…'
+    : engine === 'cloud'
+      ? '慢慢说，说完后点一下“说完了”'
+      : '慢慢说，我在听…';
 
   useEffect(() => {
     if (!open) return;
@@ -40,6 +61,9 @@ export function VoiceOverlay({ open, mode, listening, interim, onFinish, onCance
           <span className="voice-mode-pill">
             <span className="voice-mode-dot" />
             {config.name} · {config.voice.label}
+          </span>
+          <span className="voice-engine-pill">
+            {engine === 'cloud' ? '云端 STT' : engine === 'browser' ? '浏览器 STT' : 'STT 语音输入'}
           </span>
           <button type="button" className="voice-close-button" onClick={onCancel} aria-label="关闭语音聊天">
             <Icon name="x" size={20} />
@@ -64,27 +88,32 @@ export function VoiceOverlay({ open, mode, listening, interim, onFinish, onCance
         </div>
 
         <div className="voice-status-copy">
-          <span className="voice-listening-label">
+          <span className={`voice-listening-label ${transcribing ? 'is-transcribing' : ''}`}>
             <span className="voice-live-dot" />
-            {listening ? '小芽正在认真听' : '正在打开小话筒…'}
+            {statusLabel}
           </span>
           <div className={`voice-transcript ${interim ? 'has-text' : ''}`} aria-live="polite">
-            {interim || '慢慢说，我在听…'}
+            {interim || placeholder}
           </div>
         </div>
 
-        <div className="voice-wave" aria-hidden="true">
+        <div className={`voice-wave ${transcribing ? 'is-transcribing' : ''}`} aria-hidden="true">
           {Array.from({ length: 25 }).map((_, index) => (
             <i key={index} style={{ '--bar-index': index } as React.CSSProperties} />
           ))}
         </div>
 
         <div className="voice-overlay-actions">
-          <button type="button" className="voice-finish-button" onClick={onFinish}>
+          <button
+            type="button"
+            className="voice-finish-button"
+            onClick={onFinish}
+            disabled={transcribing || !listening}
+          >
             <span>
-              <Icon name="check" size={20} strokeWidth={2.5} />
+              <Icon name={transcribing ? 'sparkles' : 'check'} size={20} strokeWidth={2.5} />
             </span>
-            说完了
+            {transcribing ? '正在识别…' : '说完了'}
           </button>
           <p>
             <Icon name="sparkles" size={14} />

@@ -16,6 +16,7 @@ interface ChatPanelProps {
   onToggleAutoSpeak: () => void;
   onClear: () => void;
   onStartVoice: () => void;
+  voiceStatus?: string;
 }
 
 const notePrefixes = ['打个比方：', '冷知识：', '小任务：', '小提醒：', '举个例子：', '诗意：', '品一品：', '提示：'];
@@ -252,6 +253,7 @@ export function ChatPanel({
   onToggleAutoSpeak,
   onClear,
   onStartVoice,
+  voiceStatus = 'STT 语音输入 · TTS 模式音色已就绪',
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -314,6 +316,10 @@ export function ChatPanel({
             <div className="chat-title-row">
               <h3>和小芽聊天</h3>
               <span className="chat-mode-tag">{config.name}</span>
+              <span className="chat-voice-status" title="语音输入 STT 与语音朗读 TTS 已就绪">
+                <i aria-hidden="true" />
+                {voiceStatus}
+              </span>
             </div>
             <p>{loading ? '小芽正在组织语言…' : `在线 · ${config.roleName}正在陪你`}</p>
           </div>
@@ -399,12 +405,12 @@ export function ChatPanel({
           <button type="button" className="composer-mic-button" onClick={onStartVoice} aria-label="按下开始语音聊天">
             <span className="composer-mic-rings" aria-hidden="true" />
             <Icon name="mic" size={24} strokeWidth={2.2} />
-            <span className="composer-mic-label">按住说话</span>
+            <span className="composer-mic-label">点一下说话</span>
           </button>
         </div>
         <p className="composer-hint">
           <Icon name="shield" size={12} />
-          小芽会保护你的隐私，不索要真实姓名、学校、住址或照片
+          支持 STT 语音输入与 TTS 模式音色朗读 · 不索要真实姓名、学校、住址或照片
         </p>
       </div>
     </section>

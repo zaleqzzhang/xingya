@@ -28,6 +28,11 @@ export interface ModeConfig {
     preferred: string[];
     label: string;
     timbre: string;
+    cloudVoice: string;
+    cloudSpeed: number;
+    instructions: string;
+    breathPauseMs: number;
+    previewText: string;
   };
   placeholder: string;
   systemPrompt: string;
@@ -95,6 +100,28 @@ export interface CompanionSettings {
   dailyGoal: number;
   reduceMotion: boolean;
 }
+
+export interface CloudTTSSettings {
+  enabled: boolean;
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  voices: Record<ModeId, string>;
+}
+
+export interface CloudSTTSettings {
+  enabled: boolean;
+  endpoint: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface VoiceSettings {
+  tts: CloudTTSSettings;
+  stt: CloudSTTSettings;
+}
+
+export type VoiceEngine = 'cloud' | 'browser' | 'none';
 
 export interface CompanionStats {
   stars: number;

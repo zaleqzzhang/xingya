@@ -47,6 +47,27 @@ async function seedProfile(page: Page, name = '小宇') {
   );
 }
 
+function silentWav(durationMs = 180) {
+  const sampleRate = 8000;
+  const samples = Math.floor((sampleRate * durationMs) / 1000);
+  const buffer = Buffer.alloc(44 + samples);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + samples, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate, 28);
+  buffer.writeUInt16LE(1, 32);
+  buffer.writeUInt16LE(8, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(samples, 40);
+  buffer.fill(128, 44);
+  return buffer;
+}
+
 test('first visit onboarding creates a nickname and enters the app', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '怎么称呼你呀？' })).toBeVisible();
@@ -225,6 +246,171 @@ test('compact widget sends messages and switches mode by voice', async ({ browse
   await expect(page.locator('.voice-overlay')).toBeVisible();
   await expect(page.locator('.widget-hero-kicker')).toContainText('好奇心领航员');
   await expect(page.locator('.voice-overlay')).toHaveCount(0);
+  await context.close();
+});
+
+test('voice engine settings save per-mode cloud voices and preview high-fidelity TTS', async ({ page }) => {
+  await seedProfile(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.locator('.sidebar-settings-button').click();
+  await page.locator('#parent-gate-answer').fill('56');
+  await page.getByRole('button', { name: /进入家长中心/ }).click();
+  await page.getByRole('tab', { name: /语音引擎/ }).click();
+
+  await expect(page.locator('.voice-engine-overview')).toContainText('STT 语音输入');
+  await expect(page.locator('.voice-engine-overview')).toContainText('TTS 语音输出');
+  await expect(page.locator('.voice-engine-overview')).toContainText('浏览器实时识别');
+  await expect(page.locator('.voice-engine-overview')).toContainText('设备 TTS');
+
+  const cloudCards = page.locator('.voice-cloud-card');
+  await cloudCards.nth(0).getByRole('switch', { name: '启用云端高保真 TTS' }).click();
+  const ttsInputs = cloudCards.nth(0).locator('.voice-form-grid input');
+  await ttsInputs.nth(0).fill('https://voice.example.test/v1');
+  await ttsInputs.nth(1).fill('gpt-4o-mini-tts');
+  await ttsInputs.nth(2).fill('test-tts-key');
+
+  const modeRows = page.locator('.voice-mode-map-row');
+  await expect(modeRows).toHaveCount(4);
+  await expect(modeRows.nth(0).locator('input')).toHaveValue('nova');
+  await expect(modeRows.nth(1).locator('input')).toHaveValue('shimmer');
+  await expect(modeRows.nth(2).locator('input')).toHaveValue('sage');
+  await expect(modeRows.nth(3).locator('input')).toHaveValue('echo');
+  await modeRows.nth(0).locator('input').fill('coral');
+
+  await cloudCards.nth(1).getByRole('switch', { name: '启用云端精准 STT' }).click();
+  const sttInputs = cloudCards.nth(1).locator('.voice-form-grid input');
+  await sttInputs.nth(0).fill('https://voice.example.test/v1');
+  await sttInputs.nth(1).fill('gpt-4o-mini-transcribe');
+  await sttInputs.nth(2).fill('test-stt-key');
+
+  let ttsPayload: Record<string, unknown> = {};
+  let ttsAuthorization = '';
+  await page.route('https://voice.example.test/v1/audio/speech', async (route) => {
+    ttsPayload = route.request().postDataJSON() as Record<string, unknown>;
+    ttsAuthorization = route.request().headers().authorization || '';
+    await route.fulfill({
+      status: 200,
+      contentType: 'audio/wav',
+      body: silentWav(),
+    });
+  });
+
+  await modeRows.nth(0).getByRole('button', { name: /试听/ }).click();
+  await expect.poll(() => ttsPayload?.voice).toBe('coral');
+  expect(ttsPayload).toMatchObject({
+    model: 'gpt-4o-mini-tts',
+    voice: 'coral',
+    response_format: 'mp3',
+  });
+  expect(String(ttsPayload.instructions || '')).toContain('邻家姐姐');
+  expect(ttsAuthorization).toBe('Bearer test-tts-key');
+  await expect(page.locator('.ai-result-banner')).toContainText('云端高保真 TTS 试听成功');
+
+  await page.getByRole('button', { name: /保存语音设置/ }).click();
+  await expect(page.locator('.ai-result-banner').last()).toContainText('已保存');
+  await expect(page.locator('.voice-engine-overview')).toContainText('云端精准识别');
+  await expect(page.locator('.voice-engine-overview')).toContainText('云端高保真 TTS');
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('xingya.v1.voice') || '{}'));
+  expect(stored.tts.enabled).toBe(true);
+  expect(stored.tts.endpoint).toBe('https://voice.example.test/v1');
+  expect(stored.tts.voices).toEqual({
+    explore: 'coral',
+    english: 'shimmer',
+    homework: 'sage',
+    buddy: 'echo',
+  });
+  expect(stored.stt.enabled).toBe(true);
+  expect(stored.stt.model).toBe('gpt-4o-mini-transcribe');
+});
+
+test('cloud STT records once, uploads audio and handles a spoken mode switch', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('xingya.v1.onboarded')) {
+      localStorage.setItem('xingya.v1.onboarded', '1');
+      localStorage.setItem('xingya.v1.profile', JSON.stringify({ name: '小宇', grade: 3 }));
+    }
+    localStorage.setItem(
+      'xingya.v1.voice',
+      JSON.stringify({
+        stt: {
+          enabled: true,
+          endpoint: 'https://voice.example.test/v1',
+          apiKey: 'test-stt-key',
+          model: 'gpt-4o-mini-transcribe',
+        },
+      }),
+    );
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => ({ getTracks: () => [{ stop() {} }] }),
+    });
+    class MockMediaRecorder {
+      static isTypeSupported(type: string) {
+        return type === 'audio/webm';
+      }
+      state = 'inactive';
+      mimeType: string;
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(_stream: unknown, options?: { mimeType?: string }) {
+        this.mimeType = options?.mimeType || 'audio/webm';
+      }
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        if (this.state === 'inactive') return;
+        this.state = 'inactive';
+        this.ondataavailable?.({
+          data: new Blob([new Uint8Array(1024)], { type: this.mimeType }),
+        });
+        setTimeout(() => this.onstop?.(), 15);
+      }
+    }
+    Object.defineProperty(window, 'MediaRecorder', {
+      configurable: true,
+      value: MockMediaRecorder,
+    });
+  });
+
+  let uploadHeaders: Record<string, string> = {};
+  let uploadBody = '';
+  await page.route('https://voice.example.test/v1/audio/transcriptions', async (route) => {
+    uploadHeaders = route.request().headers();
+    uploadBody = route.request().postData() || '';
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ text: '切换到作业模式' }),
+    });
+  });
+
+  await page.goto('/?mode=explore', { waitUntil: 'domcontentloaded' });
+  await page.locator('.composer-mic-button').click();
+  const overlay = page.locator('.voice-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay.locator('.voice-engine-pill')).toContainText('云端 STT');
+  await expect(overlay.locator('.voice-listening-label')).toContainText('小芽正在认真听');
+  await expect(overlay.getByRole('button', { name: /说完了/ })).toBeEnabled();
+
+  await overlay.getByRole('button', { name: /说完了/ }).click();
+  await expect(overlay.locator('.voice-listening-label')).toContainText('小芽正在识别语音');
+  await expect(overlay.getByRole('button', { name: /正在识别/ })).toBeDisabled();
+  await expect(page.locator('#mode-hero-title')).toContainText('不直接给答案');
+  await expect(overlay).toHaveCount(0);
+
+  expect(uploadHeaders.authorization).toBe('Bearer test-stt-key');
+  expect(uploadHeaders['content-type']).toContain('multipart/form-data');
+  expect(uploadBody).toContain('name="file"');
+  expect(uploadBody).toContain('name="model"');
+  expect(uploadBody).toContain('gpt-4o-mini-transcribe');
+  expect(uploadBody).toContain('name="language"');
+  expect(uploadBody).toContain('name="prompt"');
   await context.close();
 });
 

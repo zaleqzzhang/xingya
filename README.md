@@ -4,7 +4,7 @@
 
 **在线体验：** <https://zaleqzzhang.github.io/xingya/>
 
-星芽是一款纯静态、可安装的 PWA。它不需要账号，没有广告，也没有陌生人社交；对话、星星、徽章和偏好默认只保存在当前浏览器。页面内置离线知识引擎，联网时可查询中文百科；家长还可以在“家长中心”接入任意 OpenAI 兼容的大模型，让开放话题聊得更广。
+星芽是一款纯静态、可安装的 PWA。它不需要账号，没有广告，也没有陌生人社交；对话、星星、徽章和偏好默认只保存在当前浏览器。页面内置离线知识引擎，联网时可查询中文百科；家长还可以在“家长中心”接入任意 OpenAI 兼容的大模型，让开放话题聊得更广。语音链路支持完整的 **STT 语音输入 + TTS 语音输出**：默认使用浏览器/设备能力开箱即用，也可按需接入云端高保真语音服务。
 
 ![星芽桌面端](public/screenshots/desktop-home.png)
 
@@ -65,6 +65,28 @@
 - 由于是纯静态站点，所填接口需要允许浏览器直连（CORS）。公共电脑上不建议保存密钥。
 - 每个模式都有独立的儿童安全系统提示词，限制回答长度与难度，避免索取隐私、暴力、色情、恐怖、危险挑战与站外导流。
 
+### 5. STT 语音输入与 TTS 语音输出
+
+#### STT：听懂孩子说的话
+
+- **浏览器实时识别（默认）**：使用 `SpeechRecognition` / `webkitSpeechRecognition`，说话时实时显示字幕，支持中文和英语，开箱即用。
+- **云端精准识别（可选）**：在 **家长中心 → 语音引擎** 开启后，点击话筒才开始录音；点“说完了”后把音频上传到 OpenAI 兼容的 `/audio/transcriptions` 接口（默认模型 `gpt-4o-mini-transcribe`，也可改为 `whisper-1`）。
+- 云端 STT 单次最多录 30 秒，按当前模式自动附带语言与场景提示词（如作业题、英语口语、百科提问）。
+- 云端识别失败、超时或接口不支持跨域（CORS）时，会明确提示，并在下一次点击话筒时自动回退浏览器语音识别。
+- 两种方式都只在点击话筒后请求麦克风，不后台监听。
+
+#### TTS：像真人一样陪孩子说话
+
+- **设备 TTS（默认）**：使用 `speechSynthesis`，为四种模式分别配置优先音色列表、语速、音高与句间呼吸停顿，并加入细微的语速/音高变化，避免机械的一字一顿。
+- **云端高保真 TTS（可选）**：接入 OpenAI 兼容的 `/audio/speech` 接口（默认模型 `gpt-4o-mini-tts`），按模式传入不同的音色、语速和自然语言语气指导：
+  - 探索百科：`nova`，温暖明亮、带微笑的邻家姐姐感，语速轻快；
+  - 英语口语：`shimmer`，亲切自然的美式英语老师，重点词稍放慢；
+  - 作业辅导：`sage`，温柔沉稳、有耐心的老师，步骤间留思考停顿；
+  - 快乐伙伴：`echo`，俏皮有感染力的少年伙伴，讲笑话时留悬念。
+- 语气指导强调真实呼吸、自然停顿、微笑与适度情绪起伏，避免播音腔和广告配音感。
+- 云端 TTS 失败或额度异常时自动回退设备 TTS，不打断聊天；家长可在语音引擎页逐模式试听并自定义音色 ID。
+- 浏览器 TTS 会自动清理 Markdown、表情符号和链接，并把长回答按句子切分后带停顿朗读。
+
 ## PWA、桌面应用与桌面组件
 
 ### 安装为桌面 APP
@@ -99,20 +121,21 @@ Android 长按已安装的星芽图标可使用四个模式快捷方式；iPhone
 ### 配音
 
 - 语音模型：腾讯云 MiniMax Speech 2.8 HD（`litellm/tencent/minimax-speech-2.8-hd`），MP3 格式。
-- 文件与音色：
-  - `public/audio/explore-welcome.mp3`：`female-shaonv`（约 12.9 秒）
-  - `public/audio/english-welcome.mp3`：`female-tianmei`（约 12.7 秒）
-  - `public/audio/homework-welcome.mp3`：`female-yujie`（约 19.3 秒）
-  - `public/audio/buddy-welcome.mp3`：`male-qn-qingse`（约 24.8 秒）
-- 每段开场白都加入符合角色性格的语气指导（如探索模式的惊喜上扬、英语外教的清晰鼓励、作业老师的沉稳耐心、伙伴模式的悬念与笑声）。
-- 四段最终音频均通过语音识别回听校对，确认内容完整、音色区分明显、没有读出占位符或异常名称。
-- 实时回答使用浏览器 Web Speech API 朗读：`speechSynthesis` 按模式选择 `zh-CN` / `en-US` 声音并调整语速和音高；语音输入使用 `SpeechRecognition` / `webkitSpeechRecognition`。设备与浏览器不同，可用声音会略有差异。
+- 文件与音色（1.1 真人感重录版）：
+  - `public/audio/explore-welcome.mp3`：`female-shaonv`（约 15.1 秒）
+  - `public/audio/english-welcome.mp3`：`female-tianmei`（约 13.3 秒）
+  - `public/audio/homework-welcome.mp3`：`female-yujie`（约 22.4 秒）
+  - `public/audio/buddy-welcome.mp3`：`male-qn-qingse`（约 25.2 秒）
+- 每段开场白都使用更口语化的脚本与细致语气指导：探索模式带微笑、惊喜和自然上扬；英语外教使用自然连读、弱读与鼓励停顿；作业老师轻声慢讲、在步骤间留白；伙伴模式带悬念、停顿和真实轻笑。
+- 四段最终音频均通过腾讯语音识别（`litellm/tencent/wand-asr-v1`）逐段回听校对，确认内容完整、音色区分明显、没有读出占位符或异常发音。
+- 实时回答支持双引擎：默认由设备 TTS 按模式朗读；在家长中心启用云端 TTS 后，由大模型按模式切换高保真人声、语速与语气指导，异常时自动回退设备 TTS。
 
 ## 儿童隐私与家长中心
 
 点击“家长中心”后需完成防误触小题（`7 × 8 = ?`）。这里不是安全密码，只用于避免孩子误改设置。
 
 - **陪伴偏好**：孩子昵称、年级、自动朗读、提示音、减少动态效果、每日目标。
+- **语音引擎**：STT/TTS 状态总览、云端 TTS（接口、模型、密钥、四模式音色映射与逐模式试听）、云端 STT（接口、模型、密钥）、回退机制与隐私说明。
 - **AI 大脑**：自定义接口、测试连接、保存与开关；显示草稿与已保存状态。
 - **数据与安全**：星星/对话/语音次数/连续天数统计、安全说明、导出本机 JSON、清除全部本机数据。
 - 不收集真实姓名、学校、地址、电话、照片；没有账号系统、广告、充值、排行榜或陌生人聊天。
@@ -122,7 +145,8 @@ Android 长按已安装的星芽图标可使用四个模式快捷方式；iPhone
 
 - React 19 + TypeScript + Vite 8
 - 纯 CSS 设计系统（无运行时 UI 库、无外部字体请求）
-- Web Speech API（语音识别 + 语音合成）
+- Web Speech API（浏览器 STT + 设备 TTS）、MediaRecorder（云端 STT 录音）
+- OpenAI 兼容 `/audio/speech` 与 `/audio/transcriptions`（可选云端高保真语音）
 - Web Audio API（轻柔提示音）
 - 手写 Service Worker + Web App Manifest + Adaptive Card Widget
 - Vitest 单元测试 + Playwright 端到端测试
@@ -143,13 +167,14 @@ Android 长按已安装的星芽图标可使用四个模式快捷方式；iPhone
 │   ├── components/            # 主界面、聊天卡片、弹窗、语音浮层等
 │   ├── data/                  # 模式配置、知识库、题库、笑话、谜语
 │   ├── hooks/                 # 语音识别 Hook
-│   ├── lib/                   # 本地引擎、AI 接口、语音、存储、音效
+│   ├── lib/                   # 本地引擎、AI 接口、语音双引擎、语音配置、存储、音效
 │   ├── App.tsx
 │   ├── WidgetApp.tsx
 │   └── styles.css
 ├── tests/
 │   ├── engine.test.ts         # 27 个引擎/解题/安全/进度单元测试
-│   └── app.spec.ts            # 7 个 Chrome 端到端场景
+│   ├── voice.test.ts          # 7 个语音配置/音色映射/文本清理单元测试
+│   └── app.spec.ts            # 9 个 Chrome 端到端场景
 ├── .github/workflows/deploy.yml
 ├── widget.html
 └── index.html
@@ -160,7 +185,7 @@ Android 长按已安装的星芽图标可使用四个模式快捷方式；iPhone
 ```bash
 npm install
 npm run dev          # 本地开发
-npm test             # 27 个单元测试
+npm test             # 34 个单元测试
 npm run test:e2e     # Chrome 端到端测试（需本机 Chrome）
 npm run build        # 类型检查 + 构建 + 生成 Service Worker
 npm run preview      # 预览 dist
@@ -174,7 +199,9 @@ npm run preview      # 预览 dist
 4. 安装弹窗与桌面组件小窗打开。
 5. 移动端布局、页面切换、模拟语音识别切模式与语音对话。
 6. 组件版文字对话、答案卡与语音切模式。
-7. Manifest、Service Worker 与断网重载。
+7. 语音引擎设置：四模式音色映射保存、云端 TTS 请求与试听。
+8. 云端 STT：录音、上传、识别中状态与语音切模式。
+9. Manifest、Service Worker 与断网重载。
 
 ## 部署
 
@@ -185,7 +212,7 @@ npm run preview      # 预览 dist
 ## 已知边界
 
 - 浏览器语音识别与语音合成的可用性、音色和是否需要联网由浏览器/设备决定；不支持时可全程使用文字输入与页面切换。
+- 云端 STT/TTS 是“自带接口与密钥”的可选增强，默认关闭；需要服务商允许浏览器直连（CORS）。云端 STT 在点击“说完了”后上传单次录音，云端 TTS 会把朗读文本发送给配置的服务商；关闭时不会产生这些云端语音请求。
 - 自定义 AI 是“自带接口与密钥”的可选增强，不是公开共享密钥；部分服务商可能不允许浏览器跨域直连。
 - 本地引擎面向小学生常见问题做了大量精选内容与确定性求解，但不能替代老师对复杂题目的完整批改；开放话题建议接入 AI 大脑。
 - Windows 11 小组件面板属于系统能力，是否显示取决于系统版本、地区与浏览器对 PWA Widgets 的支持；独立组件版页面和快捷方式在所有现代浏览器均可用。
-- 实时回答没有逐句调用云端高保真 TTS：静态开场白使用 MiniMax 原声，动态回答使用设备语音，以避免在纯静态站点中暴露 TTS 密钥。

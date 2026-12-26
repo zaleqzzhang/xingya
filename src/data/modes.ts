@@ -28,9 +28,15 @@ export const MODES: Record<ModeId, ModeConfig> = {
     voice: {
       rate: 1.02,
       pitch: 1.14,
-      preferred: ['Xiaoxiao', 'Tingting', 'Ting-Ting', '婷婷', '晓晓', 'Google 普通话', 'Google 國語'],
+      preferred: ['Xiaoxiao', '晓晓', 'Tingting', 'Ting-Ting', '婷婷', 'Meijia', '美佳', 'Google 普通话', 'Google 國語'],
       label: '活力探索音',
-      timbre: '明亮、好奇、像儿童节目主持人',
+      timbre: '明亮、好奇、带微笑的邻家姐姐感',
+      cloudVoice: 'nova',
+      cloudSpeed: 1.03,
+      breathPauseMs: 95,
+      previewText: '嗨，我是小芽！今晚我们去看一颗会下钻石雨的星球，准备好了吗？',
+      instructions:
+        '用温暖、明亮、充满好奇的邻家姐姐语气，像蹲下来面对面和一个八岁孩子聊天。带自然的微笑和轻微呼吸感，语速轻快但吐字清楚，句间有短停顿；在“钻石雨”“眨眼睛”这样的关键词上自然提亮，不要像新闻播音员，也不要夸张。',
     },
     placeholder: '问一个“为什么”吧，比如：月亮为什么跟着我走？',
     systemPrompt:
@@ -61,9 +67,15 @@ export const MODES: Record<ModeId, ModeConfig> = {
     voice: {
       rate: 0.88,
       pitch: 1.1,
-      preferred: ['Samantha', 'Jenny', 'Aria', 'Google US English', 'Zira', 'Karen', 'Moira'],
+      preferred: ['Aria', 'Jenny', 'Samantha', 'Ava', 'Allison', 'Google US English', 'Karen', 'Moira', 'Zira'],
       label: '元气外教音',
-      timbre: '清晰、鼓励、自然美式发音',
+      timbre: '清晰、亲切、自然美式发音',
+      cloudVoice: 'shimmer',
+      cloudSpeed: 0.94,
+      breathPauseMs: 130,
+      previewText: "Hello! You're doing great. Take your time — what's your favorite animal?",
+      instructions:
+        'Speak as a warm, encouraging American English teacher talking face-to-face with a nine-year-old child. Use clear, natural connected speech with a gentle smile, soft breathing pauses, and a slightly slower pace on key words. Sound friendly and real, never like a textbook recording or robotic announcer.',
     },
     placeholder: '用英语或中文都可以，比如：I like pandas. / 我想练自我介绍',
     systemPrompt:
@@ -94,9 +106,15 @@ export const MODES: Record<ModeId, ModeConfig> = {
     voice: {
       rate: 0.92,
       pitch: 0.98,
-      preferred: ['Xiaoyi', 'Yaoyao', 'Huihui', '慧慧', '瑶瑶', 'Google 普通话'],
+      preferred: ['Xiaoyi', '晓伊', 'Huihui', '慧慧', 'Sinji', '善怡', 'Yaoyao', '瑶瑶', 'Google 普通话', 'Google 國語'],
       label: '耐心老师音',
-      timbre: '沉稳、温柔、讲解有节奏',
+      timbre: '温柔、沉稳、像坐在身边的老师',
+      cloudVoice: 'sage',
+      cloudSpeed: 0.92,
+      breathPauseMs: 180,
+      previewText: '别着急，我们一步一步来。先把题目读一遍，再找一找已知条件。',
+      instructions:
+        '用温柔、沉稳、有耐心的老师语气，像坐在孩子身边轻声讲题。语速稍慢，吐字清楚，重点词自然加重，在步骤之间留一点思考停顿；带真实的呼吸感和亲和力，不要严肃说教，也不要机械朗读。',
     },
     placeholder: '把题目打出来吧，比如：36 ÷ 6 + 7 等于多少？',
     systemPrompt:
@@ -127,9 +145,15 @@ export const MODES: Record<ModeId, ModeConfig> = {
     voice: {
       rate: 1.03,
       pitch: 1.06,
-      preferred: ['Yunxi', 'Yunyang', 'Kangkang', '康康', '云希', 'Google 普通话'],
+      preferred: ['Yunxi', '云希', 'Yunyang', '云扬', 'Kangkang', '康康', 'Sandy', 'Shelley', 'Google 普通话', 'Google 國語'],
       label: '俏皮少年音',
       timbre: '活泼、机灵、像最会讲笑话的同学',
+      cloudVoice: 'echo',
+      cloudSpeed: 1.02,
+      breathPauseMs: 85,
+      previewText: '嘿嘿，是我！今天想听冷笑话，还是来一场脑筋急转弯？',
+      instructions:
+        '用活泼、俏皮、有感染力的少年伙伴语气，像班上最会讲笑话的同学在跟好朋友聊天。语气自然有起伏，讲笑话时留一点悬念，结尾带一声自然轻笑；吐字清晰、有呼吸感，不要过度表演或像广告配音。',
     },
     placeholder: '想聊什么都可以，比如：今天发生了件好玩的事……',
     systemPrompt:

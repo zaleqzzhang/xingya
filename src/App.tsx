@@ -12,7 +12,8 @@ import { MODES, createWelcomeMessage } from './data/modes';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { answerCompanion, detectVoiceCommand } from './lib/engine';
 import { playRewardSound, playSendSound, playSwitchSound } from './lib/sfx';
-import { speakText, stopSpeaking } from './lib/speech';
+import { getSpeechSupport, speakText, stopSpeaking } from './lib/speech';
+import { getSTTPrompt, getVoiceEngineSummary, resolveCloudSTT } from './lib/voice';
 import {
   exportLocalData,
   loadAISettings,
@@ -22,6 +23,7 @@ import {
   loadProfile,
   loadSettings,
   loadStats,
+  loadVoiceSettings,
   recordInteraction,
   recordModeVisit,
   resetAllData,
@@ -32,6 +34,7 @@ import {
   saveProfile,
   saveSettings,
   saveStats,
+  saveVoiceSettings,
 } from './lib/storage';
 import type {
   AISettings,
@@ -42,6 +45,7 @@ import type {
   Message,
   ModeId,
   Profile,
+  VoiceSettings,
 } from './types';
 
 type ModalName = 'install' | 'settings' | null;
@@ -76,6 +80,7 @@ export function App() {
   const [profile, setProfile] = useState<Profile>(() => loadProfile());
   const [settings, setSettings] = useState<CompanionSettings>(() => loadSettings());
   const [aiSettings, setAiSettings] = useState<AISettings>(() => loadAISettings());
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => loadVoiceSettings());
   const [stats, setStats] = useState<CompanionStats>(() => loadStats());
   const [showOnboarding, setShowOnboarding] = useState(() => !loadOnboarded());
   const [modal, setModal] = useState<ModalName>(null);
@@ -92,6 +97,7 @@ export function App() {
   const profileRef = useRef(profile);
   const settingsRef = useRef(settings);
   const aiRef = useRef(aiSettings);
+  const voiceRef = useRef(voiceSettings);
   const loadingModesRef = useRef<ModeId[]>([]);
   const programmaticAudioRef = useRef<HTMLAudioElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -101,10 +107,13 @@ export function App() {
   profileRef.current = profile;
   settingsRef.current = settings;
   aiRef.current = aiSettings;
+  voiceRef.current = voiceSettings;
 
   const speech = useSpeechRecognition({
     onFinal: handleVoiceFinal,
     onError: handleVoiceError,
+    cloudSTT: resolveCloudSTT(voiceSettings, aiSettings),
+    sttPrompt: getSTTPrompt(mode),
   });
 
   function addToast(message: string, tone: ToastTone = 'info') {
@@ -203,11 +212,18 @@ export function App() {
     }
     stopAllAudio();
     setVoiceOverlayOpen(true);
-    const started = speech.start(MODES[modeRef.current].speechLang);
+    const started = speech.start(MODES[modeRef.current].speechLang, {
+      prompt: getSTTPrompt(modeRef.current),
+    });
     if (!started) setVoiceOverlayOpen(false);
   }
 
   function finishVoice() {
+    if (speech.transcribing) return;
+    if (speech.engine === 'cloud') {
+      if (speech.listening) speech.stop();
+      return;
+    }
     const pending = speech.interim.trim();
     speech.abort();
     if (pending) {
@@ -234,6 +250,8 @@ export function App() {
     stopSpeaking();
     setSpeakingMessageId(message.id);
     void speakText(message.text, message.mode, {
+      voiceSettings: voiceRef.current,
+      fallbackAI: aiRef.current,
       onEnd: () => setSpeakingMessageId((current) => (current === message.id ? null : current)),
       onError: (errorMessage) => {
         setSpeakingMessageId((current) => (current === message.id ? null : current));
@@ -252,6 +270,8 @@ export function App() {
     stopAllAudio();
     setSpeakingMessageId(lastAssistant.id);
     void speakText(lastAssistant.text, lastAssistant.mode, {
+      voiceSettings: voiceRef.current,
+      fallbackAI: aiRef.current,
       onEnd: () => setSpeakingMessageId((current) => (current === lastAssistant.id ? null : current)),
       onError: (errorMessage) => {
         setSpeakingMessageId(null);
@@ -434,6 +454,10 @@ export function App() {
   }, [aiSettings]);
 
   useEffect(() => {
+    saveVoiceSettings(voiceSettings);
+  }, [voiceSettings]);
+
+  useEffect(() => {
     saveStats(stats);
   }, [stats]);
 
@@ -483,6 +507,18 @@ export function App() {
 
   const currentLoading = loadingModes.includes(mode);
   const currentMessages = conversations[mode] || [createWelcomeMessage(mode)];
+  const voiceSummary = getVoiceEngineSummary(voiceSettings, aiSettings);
+  const speechSupport = getSpeechSupport();
+  const sttReady = speech.supported;
+  const ttsReady = voiceSummary.tts === 'cloud' || speechSupport.tts;
+  const voiceStatus =
+    sttReady && ttsReady
+      ? voiceSummary.label
+      : sttReady
+        ? 'STT 已就绪 · 当前浏览器不支持 TTS'
+        : ttsReady
+          ? 'TTS 已就绪 · 当前浏览器不支持 STT'
+          : '文字聊天可用 · 当前浏览器不支持 STT/TTS';
 
   return (
     <div className={`app-shell mode-theme-${mode} ${settings.reduceMotion ? 'reduce-motion' : ''}`}>
@@ -532,6 +568,7 @@ export function App() {
               onToggleAutoSpeak={toggleAutoSpeak}
               onClear={clearCurrentConversation}
               onStartVoice={startVoice}
+              voiceStatus={voiceStatus}
             />
           </main>
           <RightRail
@@ -550,6 +587,8 @@ export function App() {
         open={voiceOverlayOpen}
         mode={mode}
         listening={speech.listening}
+        transcribing={speech.transcribing}
+        engine={speech.engine}
         interim={speech.interim}
         onFinish={finishVoice}
         onCancel={cancelVoice}
@@ -571,6 +610,7 @@ export function App() {
         open={modal === 'settings'}
         settings={settings}
         ai={aiSettings}
+        voice={voiceSettings}
         profile={profile}
         stats={stats}
         onClose={() => setModal(null)}
@@ -578,6 +618,11 @@ export function App() {
         onSaveAI={(next) => {
           setAiSettings(next);
           addToast(next.enabled ? `AI 大脑已开启，当前模型：${next.model}` : '已切回离线探索引擎。', 'success');
+        }}
+        onSaveVoice={(next) => {
+          setVoiceSettings(next);
+          const summary = getVoiceEngineSummary(next, aiRef.current);
+          addToast(`语音引擎已更新：${summary.label}。`, 'success');
         }}
         onUpdateProfile={setProfile}
         onResetData={() => {

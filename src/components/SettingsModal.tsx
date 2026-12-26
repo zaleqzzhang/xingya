@@ -1,7 +1,22 @@
 import { useEffect, useState } from 'react';
 import { MODES, MODE_ORDER } from '../data/modes';
 import { testAIConnection } from '../lib/ai';
-import type { AISettings, CompanionSettings, CompanionStats, Profile } from '../types';
+import { speakText, stopSpeaking } from '../lib/speech';
+import {
+  OPENAI_VOICE_OPTIONS,
+  createDefaultVoiceSettings,
+  normalizeVoiceSettings,
+  resolveCloudSTT,
+  resolveCloudTTS,
+} from '../lib/voice';
+import type {
+  AISettings,
+  CompanionSettings,
+  CompanionStats,
+  ModeId,
+  Profile,
+  VoiceSettings,
+} from '../types';
 import { Icon } from './Icon';
 import { ModalShell } from './ModalShell';
 
@@ -9,17 +24,19 @@ interface SettingsModalProps {
   open: boolean;
   settings: CompanionSettings;
   ai: AISettings;
+  voice: VoiceSettings;
   profile: Profile;
   stats: CompanionStats;
   onClose: () => void;
   onChangeSettings: (settings: CompanionSettings) => void;
   onSaveAI: (settings: AISettings) => void;
+  onSaveVoice: (settings: VoiceSettings) => void;
   onUpdateProfile: (profile: Profile) => void;
   onResetData: () => void;
   onExportData: () => void;
 }
 
-type SettingsTab = 'companion' | 'ai' | 'data';
+type SettingsTab = 'companion' | 'voice' | 'ai' | 'data';
 type TestState = { kind: 'idle' | 'loading' | 'ok' | 'error'; message: string };
 
 const aiPresets = [
@@ -70,11 +87,13 @@ export function SettingsModal({
   open,
   settings,
   ai,
+  voice,
   profile,
   stats,
   onClose,
   onChangeSettings,
   onSaveAI,
+  onSaveVoice,
   onUpdateProfile,
   onResetData,
   onExportData,
@@ -84,9 +103,15 @@ export function SettingsModal({
   const [gateError, setGateError] = useState('');
   const [tab, setTab] = useState<SettingsTab>('companion');
   const [aiDraft, setAiDraft] = useState<AISettings>(ai);
+  const [voiceDraft, setVoiceDraft] = useState<VoiceSettings>(voice);
   const [showKey, setShowKey] = useState(false);
+  const [showVoiceTtsKey, setShowVoiceTtsKey] = useState(false);
+  const [showVoiceSttKey, setShowVoiceSttKey] = useState(false);
   const [testState, setTestState] = useState<TestState>({ kind: 'idle', message: '' });
+  const [voiceTestState, setVoiceTestState] = useState<TestState>({ kind: 'idle', message: '' });
+  const [previewingMode, setPreviewingMode] = useState<ModeId | null>(null);
   const [saveMessage, setSaveMessage] = useState('');
+  const [voiceSaveMessage, setVoiceSaveMessage] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -95,12 +120,32 @@ export function SettingsModal({
     setGateError('');
     setTab('companion');
     setAiDraft(ai);
+    setVoiceDraft(voice);
     setShowKey(false);
+    setShowVoiceTtsKey(false);
+    setShowVoiceSttKey(false);
     setTestState({ kind: 'idle', message: '' });
+    setVoiceTestState({ kind: 'idle', message: '' });
+    setPreviewingMode(null);
     setSaveMessage('');
+    setVoiceSaveMessage('');
     // Only reset the gate and draft when the dialog opens; saving AI settings must not re-lock the parent center.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      stopSpeaking();
+      setPreviewingMode(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (tab !== 'voice') {
+      stopSpeaking();
+      setPreviewingMode(null);
+    }
+  }, [tab]);
 
   const unlock = () => {
     if (Number(gateAnswer.trim()) === 56) {
@@ -157,6 +202,88 @@ export function SettingsModal({
     } else {
       setTestState({ kind: 'error', message: result.error });
     }
+  };
+
+  const updateVoiceDraft = (updater: (current: VoiceSettings) => VoiceSettings) => {
+    setVoiceDraft((current) => updater(current));
+    setVoiceSaveMessage('');
+    setVoiceTestState({ kind: 'idle', message: '' });
+  };
+
+  const saveVoiceSettings = () => {
+    const next = normalizeVoiceSettings({
+      ...voiceDraft,
+      tts: {
+        ...voiceDraft.tts,
+        endpoint: voiceDraft.tts.endpoint.trim(),
+        apiKey: voiceDraft.tts.apiKey.trim(),
+        model: voiceDraft.tts.model.trim(),
+      },
+      stt: {
+        ...voiceDraft.stt,
+        endpoint: voiceDraft.stt.endpoint.trim(),
+        apiKey: voiceDraft.stt.apiKey.trim(),
+        model: voiceDraft.stt.model.trim(),
+      },
+    });
+    if (next.tts.enabled && !resolveCloudTTS(next, ai)) {
+      setVoiceTestState({
+        kind: 'error',
+        message: '启用云端 TTS 前，请填写接口地址；如果已经在「AI 大脑」里填写 OpenAI 兼容接口，这里也可以留空沿用。',
+      });
+      return;
+    }
+    if (next.stt.enabled && !resolveCloudSTT(next, ai)) {
+      setVoiceTestState({
+        kind: 'error',
+        message: '启用云端 STT 前，请填写接口地址；如果已经在「AI 大脑」里填写 OpenAI 兼容接口，这里也可以留空沿用。',
+      });
+      return;
+    }
+    setVoiceDraft(next);
+    onSaveVoice(next);
+    setVoiceSaveMessage(
+      next.tts.enabled || next.stt.enabled
+        ? '已保存。四种模式会按当前配置自动切换高保真人声，连接失败时会自动回退设备语音。'
+        : '已保存。当前使用浏览器 STT 与设备 TTS，开箱即用且不产生云端语音费用。',
+    );
+    setVoiceTestState({ kind: 'idle', message: '' });
+  };
+
+  const previewModeVoice = (modeId: ModeId) => {
+    if (previewingMode === modeId) {
+      stopSpeaking();
+      setPreviewingMode(null);
+      setVoiceTestState({ kind: 'idle', message: '' });
+      return;
+    }
+    const draft = normalizeVoiceSettings(voiceDraft);
+    setPreviewingMode(modeId);
+    setVoiceTestState({
+      kind: 'loading',
+      message: `正在试听「${MODES[modeId].name}」的${MODES[modeId].voice.label}…`,
+    });
+    void speakText(MODES[modeId].voice.previewText, modeId, {
+      voiceSettings: draft,
+      fallbackAI: ai,
+      preferCloud: draft.tts.enabled,
+      onEngine: (engine) => {
+        setVoiceTestState({
+          kind: 'ok',
+          message:
+            engine === 'cloud'
+              ? `云端高保真 TTS 试听成功：${MODES[modeId].voice.label}（${draft.tts.voices[modeId]}）。`
+              : draft.tts.enabled
+                ? '云端 TTS 这次没有接通，已自动切换为设备 TTS；正式回答也会同样自动回退。'
+                : `当前使用设备 TTS 试听：${MODES[modeId].voice.label}。开启云端 TTS 可获得跨设备一致的高保真人声。`,
+        });
+      },
+      onEnd: () => setPreviewingMode((current) => (current === modeId ? null : current)),
+      onError: (message) => {
+        setPreviewingMode(null);
+        setVoiceTestState({ kind: 'error', message });
+      },
+    });
   };
 
   const aiStatusTitle = aiDraft.enabled
@@ -229,6 +356,21 @@ export function SettingsModal({
               <button type="button" role="tab" aria-selected={tab === 'companion'} className={tab === 'companion' ? 'is-active' : ''} onClick={() => setTab('companion')}>
                 <Icon name="heart" size={16} />
                 陪伴偏好
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'voice'}
+                className={tab === 'voice' ? 'is-active' : ''}
+                onClick={() => {
+                  setTab('voice');
+                  stopSpeaking();
+                  setPreviewingMode(null);
+                }}
+              >
+                <Icon name="volume" size={16} />
+                语音引擎
+                <span className={`tab-status-dot ${voice.tts.enabled || voice.stt.enabled ? 'is-on' : ''}`} />
               </button>
               <button type="button" role="tab" aria-selected={tab === 'ai'} className={tab === 'ai' ? 'is-active' : ''} onClick={() => setTab('ai')}>
                 <Icon name="brain" size={16} />
@@ -322,7 +464,7 @@ export function SettingsModal({
               <section className="settings-section voice-profile-section">
                 <div className="settings-section-title">
                   <h3>四种模式，四种声音性格</h3>
-                  <p>模式开场白由语音大模型生成；实时回答由设备语音朗读，并按模式切换语速、音高与音色。</p>
+                  <p>默认由浏览器 STT/TTS 直接可用；在「语音引擎」配置云端高保真服务后，四种模式会自动切换不同人声、语速、语气与呼吸停顿。</p>
                 </div>
                 <div className="voice-profile-grid">
                   {MODE_ORDER.map((modeId) => (
@@ -337,6 +479,340 @@ export function SettingsModal({
                   ))}
                 </div>
               </section>
+            </div>
+          )}
+
+          {tab === 'voice' && (
+            <div className="settings-panel voice-engine-panel">
+              <div className="voice-engine-overview">
+                <div className={`voice-engine-card ${voiceDraft.stt.enabled ? 'is-cloud' : ''}`}>
+                  <span className="voice-engine-icon">
+                    <Icon name="mic" size={20} />
+                  </span>
+                  <div>
+                    <strong>STT 语音输入</strong>
+                    <p>
+                      {voiceDraft.stt.enabled
+                        ? `录音结束后上传到云端识别，模型：${voiceDraft.stt.model || 'gpt-4o-mini-transcribe'}`
+                        : '浏览器实时识别，边说话边显示字幕；无需密钥，默认开箱即用。'}
+                    </p>
+                  </div>
+                  <span className="voice-engine-badge">
+                    {voiceDraft.stt.enabled ? '云端精准识别' : '浏览器实时识别'}
+                  </span>
+                </div>
+                <div className={`voice-engine-card ${voiceDraft.tts.enabled ? 'is-cloud' : ''}`}>
+                  <span className="voice-engine-icon">
+                    <Icon name="volume" size={20} />
+                  </span>
+                  <div>
+                    <strong>TTS 语音输出</strong>
+                    <p>
+                      {voiceDraft.tts.enabled
+                        ? `云端高保真人声，模型：${voiceDraft.tts.model || 'gpt-4o-mini-tts'}；四种模式使用不同音色与语气。`
+                        : '设备 TTS 自动朗读，按模式切换音色、语速、音高和句间呼吸停顿。'}
+                    </p>
+                  </div>
+                  <span className="voice-engine-badge">
+                    {voiceDraft.tts.enabled ? '云端高保真 TTS' : '设备 TTS'}
+                  </span>
+                </div>
+              </div>
+
+              <section className="settings-section">
+                <div className="settings-section-title">
+                  <h3>云端高保真 TTS · 更接近真人的实时朗读</h3>
+                  <p>使用 OpenAI 兼容的 /audio/speech 接口。接口地址和 API Key 留空时，会自动沿用「AI 大脑」里的配置。</p>
+                </div>
+                <div className="voice-cloud-card">
+                  <div className="voice-cloud-toggle">
+                    <div>
+                      <strong>启用云端高保真 TTS</strong>
+                      <p>回答会按当前模式选择专属人声、语速与语气指导；网络或额度异常时自动回退设备 TTS，不打断聊天。</p>
+                    </div>
+                    <Switch
+                      checked={voiceDraft.tts.enabled}
+                      onChange={(checked) => {
+                        stopSpeaking();
+                        setPreviewingMode(null);
+                        updateVoiceDraft((current) => ({
+                          ...current,
+                          tts: { ...current.tts, enabled: checked },
+                        }));
+                      }}
+                      label="启用云端高保真 TTS"
+                    />
+                  </div>
+
+                  <div className="voice-form-grid">
+                    <label>
+                      <span>
+                        接口地址 <small>OpenAI 兼容 Base URL，可留空沿用 AI 大脑</small>
+                      </span>
+                      <input
+                        value={voiceDraft.tts.endpoint}
+                        onChange={(event) =>
+                          updateVoiceDraft((current) => ({
+                            ...current,
+                            tts: { ...current.tts, endpoint: event.target.value },
+                          }))
+                        }
+                        placeholder={ai.endpoint || 'https://api.openai.com/v1'}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </label>
+                    <label>
+                      <span>
+                        TTS 模型 <small>支持 instructions 的模型真人感更好</small>
+                      </span>
+                      <input
+                        value={voiceDraft.tts.model}
+                        onChange={(event) =>
+                          updateVoiceDraft((current) => ({
+                            ...current,
+                            tts: { ...current.tts, model: event.target.value },
+                          }))
+                        }
+                        placeholder="gpt-4o-mini-tts"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </label>
+                    <label className="voice-key-field">
+                      <span>
+                        TTS API Key <small>仅保存在本机浏览器，可留空沿用 AI 大脑密钥</small>
+                      </span>
+                      <div className="voice-key-input">
+                        <input
+                          type={showVoiceTtsKey ? 'text' : 'password'}
+                          value={voiceDraft.tts.apiKey}
+                          onChange={(event) =>
+                            updateVoiceDraft((current) => ({
+                              ...current,
+                              tts: { ...current.tts, apiKey: event.target.value },
+                            }))
+                          }
+                          placeholder={ai.apiKey ? '已沿用 AI 大脑中的密钥' : 'sk-…（本地服务可留空）'}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowVoiceTtsKey((value) => !value)}
+                          aria-label={showVoiceTtsKey ? '隐藏 TTS API Key' : '显示 TTS API Key'}
+                        >
+                          <Icon name={showVoiceTtsKey ? 'eyeOff' : 'eye'} size={17} />
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="voice-mode-map-head">
+                    <span>四种模式的人声音色映射</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopSpeaking();
+                        setPreviewingMode(null);
+                        updateVoiceDraft((current) => ({
+                          ...current,
+                          tts: { ...current.tts, voices: { ...createDefaultVoiceSettings().tts.voices } },
+                        }));
+                      }}
+                    >
+                      恢复默认音色
+                    </button>
+                  </div>
+                  <div className="voice-mode-map-list">
+                    {MODE_ORDER.map((modeId) => (
+                      <div key={modeId} className={`voice-mode-map-row mode-${modeId}`}>
+                        <div className="voice-mode-map-info">
+                          <span className="voice-profile-dot" />
+                          <div>
+                            <strong>
+                              {MODES[modeId].name} · {MODES[modeId].voice.label}
+                            </strong>
+                            <small>{MODES[modeId].voice.timbre}</small>
+                          </div>
+                        </div>
+                        <label>
+                          <span>音色 ID</span>
+                          <input
+                            list="xingya-tts-voice-options"
+                            value={voiceDraft.tts.voices[modeId]}
+                            onChange={(event) =>
+                              updateVoiceDraft((current) => ({
+                                ...current,
+                                tts: {
+                                  ...current.tts,
+                                  voices: { ...current.tts.voices, [modeId]: event.target.value },
+                                },
+                              }))
+                            }
+                            placeholder={MODES[modeId].voice.cloudVoice}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className={`voice-preview-button ${previewingMode === modeId ? 'is-playing' : ''}`}
+                          onClick={() => previewModeVoice(modeId)}
+                        >
+                          <Icon name={previewingMode === modeId ? 'stop' : 'play'} size={14} />
+                          {previewingMode === modeId ? '停止' : '试听'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <datalist id="xingya-tts-voice-options">
+                    {OPENAI_VOICE_OPTIONS.map((voiceName) => (
+                      <option key={voiceName} value={voiceName} />
+                    ))}
+                  </datalist>
+                  <p className="voice-cloud-note">
+                    <Icon name="sparkles" size={14} />
+                    试听会立即使用上面的草稿配置；四种模式分别带有不同的语气指导、语速与句间呼吸停顿。
+                  </p>
+                </div>
+              </section>
+
+              <section className="settings-section">
+                <div className="settings-section-title">
+                  <h3>云端精准 STT · 更准确地听懂孩子</h3>
+                  <p>使用 OpenAI 兼容的 /audio/transcriptions 接口。点击话筒后才开始录音，点“说完了”后上传识别。</p>
+                </div>
+                <div className="voice-cloud-card">
+                  <div className="voice-cloud-toggle">
+                    <div>
+                      <strong>启用云端精准 STT</strong>
+                      <p>单次最多录 30 秒；识别失败会给出提示，并在下次点击话筒时自动回退浏览器语音识别。</p>
+                    </div>
+                    <Switch
+                      checked={voiceDraft.stt.enabled}
+                      onChange={(checked) =>
+                        updateVoiceDraft((current) => ({
+                          ...current,
+                          stt: { ...current.stt, enabled: checked },
+                        }))
+                      }
+                      label="启用云端精准 STT"
+                    />
+                  </div>
+                  <div className="voice-form-grid">
+                    <label>
+                      <span>
+                        接口地址 <small>可留空沿用 AI 大脑里的 Base URL</small>
+                      </span>
+                      <input
+                        value={voiceDraft.stt.endpoint}
+                        onChange={(event) =>
+                          updateVoiceDraft((current) => ({
+                            ...current,
+                            stt: { ...current.stt, endpoint: event.target.value },
+                          }))
+                        }
+                        placeholder={ai.endpoint || 'https://api.openai.com/v1'}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </label>
+                    <label>
+                      <span>
+                        STT 模型 <small>例如 gpt-4o-mini-transcribe / whisper-1</small>
+                      </span>
+                      <input
+                        value={voiceDraft.stt.model}
+                        onChange={(event) =>
+                          updateVoiceDraft((current) => ({
+                            ...current,
+                            stt: { ...current.stt, model: event.target.value },
+                          }))
+                        }
+                        placeholder="gpt-4o-mini-transcribe"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </label>
+                    <label className="voice-key-field">
+                      <span>
+                        STT API Key <small>仅保存在本机浏览器，可留空沿用 AI 大脑密钥</small>
+                      </span>
+                      <div className="voice-key-input">
+                        <input
+                          type={showVoiceSttKey ? 'text' : 'password'}
+                          value={voiceDraft.stt.apiKey}
+                          onChange={(event) =>
+                            updateVoiceDraft((current) => ({
+                              ...current,
+                              stt: { ...current.stt, apiKey: event.target.value },
+                            }))
+                          }
+                          placeholder={ai.apiKey ? '已沿用 AI 大脑中的密钥' : 'sk-…（本地服务可留空）'}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowVoiceSttKey((value) => !value)}
+                          aria-label={showVoiceSttKey ? '隐藏 STT API Key' : '显示 STT API Key'}
+                        >
+                          <Icon name={showVoiceSttKey ? 'eyeOff' : 'eye'} size={17} />
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+                  <p className="voice-cloud-note">
+                    <Icon name="info" size={14} />
+                    浏览器会按当前模式自动附带语言和场景提示词；服务端需要允许浏览器跨域访问（CORS）。保存后回到聊天页点话筒即可测试。
+                  </p>
+                </div>
+              </section>
+
+              {voiceTestState.kind !== 'idle' && (
+                <div className={`ai-result-banner is-${voiceTestState.kind}`}>
+                  {voiceTestState.kind === 'loading' && <span className="mini-spinner" />}
+                  {voiceTestState.kind === 'ok' && <Icon name="check" size={17} />}
+                  {voiceTestState.kind === 'error' && <Icon name="info" size={17} />}
+                  <span>{voiceTestState.message}</span>
+                </div>
+              )}
+              {voiceSaveMessage && (
+                <div className="ai-result-banner is-ok">
+                  <Icon name="check" size={17} />
+                  <span>{voiceSaveMessage}</span>
+                </div>
+              )}
+
+              <div className="ai-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    stopSpeaking();
+                    setPreviewingMode(null);
+                    setVoiceTestState({ kind: 'idle', message: '' });
+                  }}
+                >
+                  <Icon name="stop" size={17} />
+                  停止试听
+                </button>
+                <button type="button" className="primary-button" onClick={saveVoiceSettings}>
+                  <Icon name="check" size={17} />
+                  保存语音设置
+                </button>
+              </div>
+
+              <div className="settings-info-box">
+                <Icon name="shield" size={18} />
+                <div>
+                  <strong>语音隐私与回退机制</strong>
+                  <p>
+                    星芽是纯静态网站，没有自己的后端，API Key 只保存在当前设备浏览器中。不开启云端语音时，STT 与 TTS 完全使用浏览器/设备自带能力；开启云端后，录音和朗读文本会直接发送给你配置的服务商，请使用支持浏览器 CORS 的接口，不要在公共电脑上保存密钥。
+                  </p>
+                </div>
+              </div>
             </div>
           )}
 
@@ -522,7 +998,7 @@ export function SettingsModal({
                       <Icon name="mic" size={19} />
                     </span>
                     <strong>麦克风按需开启</strong>
-                    <p>只有点击话筒后才请求语音识别，不后台监听；不请求摄像头、定位或通讯录。</p>
+                    <p>只有点击话筒后才请求语音识别，不后台监听；不请求摄像头、定位或通讯录。启用云端 STT 时，单次录音只发送给家长配置的服务商。</p>
                   </div>
                   <div>
                     <span>
@@ -569,9 +1045,9 @@ export function SettingsModal({
               <div className="settings-info-box version-box">
                 <Icon name="info" size={18} />
                 <div>
-                  <strong>关于星芽 1.0.0</strong>
+                  <strong>关于星芽 1.1.0</strong>
                   <p>
-                    纯静态 PWA：无需安装服务器，可部署在 GitHub Pages。模式开场白由腾讯云 MiniMax 语音大模型合成，场景插画由腾讯混元图像大模型生成；实时回答默认使用设备语音合成，开启自定义 AI 后由你配置的大模型生成回答。
+                    纯静态 PWA：无需安装服务器，可部署在 GitHub Pages。模式开场白由腾讯云 MiniMax 语音大模型合成，场景插画由腾讯混元图像大模型生成；语音输入支持浏览器 STT 与云端精准 STT，语音输出支持设备 TTS 与云端高保真 TTS，四种模式自动切换人声、语速与语气。开启自定义 AI 后由你配置的大模型生成回答。
                   </p>
                 </div>
               </div>
